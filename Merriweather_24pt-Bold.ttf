@@ -1,0 +1,842 @@
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+
+const routeTitles = {
+  signin: "Sign In",
+  dashboard: "Dashboard",
+  support: "Send Support",
+  cases: "Case Queue",
+  investigator: "Investigator",
+  analytics: "Analytics",
+  settings: "Settings",
+  help: "Help",
+};
+
+const issueTemplates = {
+  payment_failed: {
+    complaint: "I paid 1200 taka for mobile recharge. The app showed failed but my balance was deducted.",
+    type: "payment",
+    status: "failed",
+    counterparty: "MERCHANT-MOBILE-OP",
+    amount: "1200",
+  },
+  wrong_transfer: {
+    complaint: "I sent 5000 taka to a wrong number around 2pm today. Please help me.",
+    type: "transfer",
+    status: "completed",
+    counterparty: "+8801719876543",
+    amount: "5000",
+  },
+  duplicate_payment: {
+    complaint: "I paid my electricity bill 850 taka but it deducted twice from my account.",
+    type: "payment",
+    status: "completed",
+    counterparty: "BILLER-DESCO",
+    amount: "850",
+  },
+  refund_request: {
+    complaint: "I paid 500 taka to a merchant but changed my mind. Please check refund eligibility.",
+    type: "payment",
+    status: "completed",
+    counterparty: "MERCHANT-7821",
+    amount: "500",
+  },
+  agent_cash_in_issue: {
+    complaint: "I gave 2000 taka to an agent for cash-in but the balance is not showing.",
+    type: "cash_in",
+    status: "pending",
+    counterparty: "AGENT-318",
+    amount: "2000",
+  },
+  merchant_settlement_delay: {
+    complaint: "I am a merchant. My yesterday's sales of 15000 taka have not been settled.",
+    type: "settlement",
+    status: "pending",
+    counterparty: "MERCHANT-SELF",
+    amount: "15000",
+  },
+  phishing_or_social_engineering: {
+    complaint: "Someone called me and asked for my OTP and PIN. Is this real?",
+    type: "transfer",
+    status: "completed",
+    counterparty: "",
+    amount: "",
+  },
+  other: {
+    complaint: "Something is wrong with my money. Please check.",
+    type: "payment",
+    status: "pending",
+    counterparty: "",
+    amount: "",
+  },
+};
+
+let sampleCases = [];
+let supportQueue = [];
+let lastResult = null;
+let lastTicket = null;
+let deferredInstallPrompt = null;
+let loadingDepth = 0;
+
+function formatJson(value) {
+  return JSON.stringify(value, null, 2);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function setText(selector, value) {
+  const node = $(selector);
+  if (node) node.textContent = value;
+}
+
+function setValue(selector, value) {
+  const node = $(selector);
+  if (node) node.value = value ?? "";
+}
+
+function showToast(message) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+function showLoading(message = "FinQuery is preparing a soft response.") {
+  loadingDepth += 1;
+  setText("#loadingTitle", "FinQuery is working");
+  setText("#loadingText", message);
+  $("#loadingLayer").classList.add("show");
+  $("#loadingLayer").setAttribute("aria-hidden", "false");
+}
+
+function hideLoading() {
+  loadingDepth = Math.max(0, loadingDepth - 1);
+  if (loadingDepth === 0) {
+    $("#loadingLayer").classList.remove("show");
+    $("#loadingLayer").setAttribute("aria-hidden", "true");
+  }
+}
+
+function setRoute(route, replace = false) {
+  const page = routeTitles[route] ? route : "dashboard";
+  $$(".page").forEach((section) => section.classList.toggle("active", section.dataset.page === page));
+  $$("[data-route]").forEach((button) => button.classList.toggle("active", button.dataset.route === page));
+  $("#pageTitle").textContent = routeTitles[page];
+  if (replace) {
+    history.replaceState(null, "", `#/${page}`);
+  } else if (location.hash !== `#/${page}`) {
+    history.pushState(null, "", `#/${page}`);
+  }
+  if (page === "dashboard") refreshDashboard();
+  if (page === "cases") refreshQueue();
+  if (page === "analytics") refreshAnalytics();
+}
+
+function routeFromHash() {
+  return location.hash.replace(/^#\/?/, "") || (localStorage.getItem("qs_profile") ? "dashboard" : "signin");
+}
+
+function restoreProfile() {
+  const saved = localStorage.getItem("qs_profile");
+  if (!saved) return;
+  try {
+    const profile = JSON.parse(saved);
+    $("#userChip").textContent = `${profile.name} - ${profile.role}`;
+    $("#signinName").value = profile.name;
+    $("#signinRole").value = profile.role;
+    $("#signinWorkspace").value = profile.workspace;
+  } catch {
+    localStorage.removeItem("qs_profile");
+  }
+}
+
+function applyTheme() {
+  const dark = localStorage.getItem("qs_theme") === "dark";
+  document.body.classList.toggle("dark", dark);
+  $("#darkModeToggle").checked = dark;
+  $("#themeToggleBtn").textContent = dark ? "Dark" : "Light";
+  $("#themeToggleBtn").setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0c1516" : "#ffffff");
+}
+
+function initializeThemePreference() {
+  if (!localStorage.getItem("fq_theme_initialized")) {
+    localStorage.setItem("qs_theme", "light");
+    localStorage.setItem("fq_theme_initialized", "1");
+  }
+}
+
+function toggleTheme() {
+  const next = document.body.classList.contains("dark") ? "light" : "dark";
+  localStorage.setItem("qs_theme", next);
+  applyTheme();
+  showToast(`${next === "dark" ? "Dark" : "White"} theme enabled.`);
+}
+
+async function checkHealth() {
+  try {
+    const response = await fetch("/health");
+    const data = await response.json();
+    if (data.status === "ok") {
+      $("#healthDot").classList.add("ok");
+      $("#healthDot").classList.remove("bad");
+      $("#healthText").textContent = "API online";
+      $("#dashApiStatus").textContent = "Online";
+      return true;
+    }
+    throw new Error("bad status");
+  } catch {
+    $("#healthDot").classList.add("bad");
+    $("#healthDot").classList.remove("ok");
+    $("#healthText").textContent = "API offline";
+    $("#dashApiStatus").textContent = "Offline";
+    return false;
+  }
+}
+
+function makeTicketFromFriendlyForm() {
+  const amount = Number($("#friendlyAmount").value);
+  const type = $("#issueType").value;
+  const template = issueTemplates[type] || issueTemplates.other;
+  const transaction = {
+    transaction_id: $("#friendlyTxnId").value.trim() || `TXN-${Date.now().toString().slice(-6)}`,
+    timestamp: new Date().toISOString(),
+    type: template.type,
+    amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+    counterparty: $("#friendlyCounterparty").value.trim() || undefined,
+    status: $("#friendlyStatus").value,
+  };
+  return {
+    ticket_id: `TKT-${Date.now().toString().slice(-6)}`,
+    complaint: $("#friendlyComplaint").value.trim(),
+    language: "en",
+    channel: "in_app_chat",
+    user_type: $("#friendlyUserType").value,
+    transaction_history: type === "phishing_or_social_engineering" ? [] : [transaction],
+    metadata: { source: "fictional_page_app", selected_issue_type: type },
+  };
+}
+
+function makeTicketFromInvestigatorForm() {
+  const amount = Number($("#investigatorAmount").value);
+  const type = $("#investigatorType").value;
+  const template = issueTemplates[type] || issueTemplates.other;
+  const counterparty = $("#investigatorCounterparty").value.trim();
+  const transactionId = $("#investigatorTxnId").value.trim();
+  const transaction = {
+    transaction_id: transactionId || `TXN-${Date.now().toString().slice(-6)}`,
+    timestamp: new Date().toISOString(),
+    type: template.type,
+    amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+    counterparty: counterparty || undefined,
+    status: $("#investigatorStatus").value,
+  };
+  return {
+    ticket_id: `TKT-TEXT-${Date.now().toString().slice(-6)}`,
+    complaint: $("#investigatorComplaint").value.trim(),
+    language: "en",
+    channel: "mobile_app",
+    user_type: $("#investigatorUserType").value,
+    transaction_history: type === "phishing_or_social_engineering" ? [] : [transaction],
+    metadata: { source: "android_text_investigator", selected_issue_type: type },
+  };
+}
+
+function fillFriendlyTemplate() {
+  const type = $("#issueType").value;
+  const template = issueTemplates[type] || issueTemplates.other;
+  $("#friendlyComplaint").value = template.complaint;
+  $("#friendlyAmount").value = template.amount;
+  $("#friendlyTxnId").value = `TXN-${Math.floor(1000 + Math.random() * 9000)}`;
+  $("#friendlyCounterparty").value = template.counterparty;
+  $("#friendlyStatus").value = template.status;
+  $("#friendlyUserType").value = type === "merchant_settlement_delay" ? "merchant" : "customer";
+}
+
+function resetFriendlyForm() {
+  $("#issueType").value = "payment_failed";
+  $("#friendlyUserType").value = "customer";
+  fillFriendlyTemplate();
+}
+
+function findIssueTypeFromPayload(payload) {
+  const metadataType = payload?.metadata?.selected_issue_type;
+  if (metadataType && issueTemplates[metadataType]) return metadataType;
+  const firstTx = payload?.transaction_history?.[0];
+  const complaint = String(payload?.complaint || "").toLowerCase();
+  if (complaint.includes("otp") || complaint.includes("pin")) return "phishing_or_social_engineering";
+  if (complaint.includes("wrong")) return "wrong_transfer";
+  if (complaint.includes("twice") || complaint.includes("duplicate")) return "duplicate_payment";
+  if (complaint.includes("refund")) return "refund_request";
+  if (complaint.includes("settled") || complaint.includes("settlement")) return "merchant_settlement_delay";
+  if (complaint.includes("cash-in") || firstTx?.type === "cash_in") return "agent_cash_in_issue";
+  if (firstTx?.status === "failed") return "payment_failed";
+  return "other";
+}
+
+function fillInvestigatorFromPayload(payload) {
+  const firstTx = payload?.transaction_history?.[0] || {};
+  const issueType = findIssueTypeFromPayload(payload);
+  setValue("#investigatorComplaint", payload?.complaint || "");
+  setValue("#investigatorType", issueType);
+  setValue("#investigatorUserType", payload?.user_type || "customer");
+  setValue("#investigatorAmount", firstTx.amount ?? "");
+  setValue("#investigatorTxnId", firstTx.transaction_id || "");
+  setValue("#investigatorCounterparty", firstTx.counterparty || "");
+  setValue("#investigatorStatus", firstTx.status || (issueTemplates[issueType]?.status ?? "pending"));
+  updateInputStatsFromTicket(payload);
+}
+
+function fillInvestigatorTemplate() {
+  const type = $("#investigatorType").value;
+  const template = issueTemplates[type] || issueTemplates.other;
+  setValue("#investigatorComplaint", template.complaint);
+  setValue("#investigatorAmount", template.amount);
+  setValue("#investigatorTxnId", `TXN-${Math.floor(1000 + Math.random() * 9000)}`);
+  setValue("#investigatorCounterparty", template.counterparty);
+  setValue("#investigatorStatus", template.status);
+  setValue("#investigatorUserType", type === "merchant_settlement_delay" ? "merchant" : "customer");
+  updateInputStatsFromTicket(makeTicketFromInvestigatorForm());
+}
+
+function clearInvestigatorForm() {
+  setValue("#investigatorComplaint", "");
+  setValue("#investigatorType", "payment_failed");
+  setValue("#investigatorUserType", "customer");
+  setValue("#investigatorAmount", "");
+  setValue("#investigatorTxnId", "");
+  setValue("#investigatorCounterparty", "");
+  setValue("#investigatorStatus", "failed");
+  updateInputStatsFromTicket({ channel: "mobile_app", user_type: "customer", transaction_history: [] });
+  setText("#plainResultBadge", "No result yet");
+  setText("#plainResultTitle", "Type an issue and tap Check Issue.");
+  setText("#investigatorFinding", "The explanation will appear here in plain text.");
+  setText("#investigatorReply", "-");
+  setText("#investigatorAction", "-");
+  setText("#resultMeta", "Ready");
+  $("#investigatorReasonCodes").innerHTML = "";
+  $("#timeline").innerHTML = "";
+}
+
+async function analyzePayload(payload) {
+  const response = await fetch("/analyze-ticket", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Analysis failed.");
+  return data;
+}
+
+async function sendSupportTicket(payload) {
+  const response = await fetch("/support-ticket", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Support submission failed.");
+  return data;
+}
+
+function setMetricClasses(result) {
+  $("#verdictCard").className = `metric verdict ${result.evidence_verdict || ""}`;
+  $("#severityCard").className = `metric severity ${result.severity || ""}`;
+  $("#investigatorVerdictCard").className = `metric verdict ${result.evidence_verdict || ""}`;
+  $("#investigatorSeverityCard").className = `metric severity ${result.severity || ""}`;
+}
+
+function renderReasonCodes(codes) {
+  const row = $("#reasonCodes");
+  row.innerHTML = "";
+  for (const code of codes || []) {
+    const tag = document.createElement("span");
+    tag.textContent = code;
+    row.appendChild(tag);
+  }
+}
+
+function renderInvestigatorReasonCodes(codes) {
+  const row = $("#investigatorReasonCodes");
+  row.innerHTML = "";
+  for (const code of codes || []) {
+    const tag = document.createElement("span");
+    tag.textContent = code;
+    row.appendChild(tag);
+  }
+}
+
+function renderTimeline(ticket, result) {
+  const timeline = $("#timeline");
+  timeline.innerHTML = "";
+  const transactions = ticket.transaction_history || [];
+  if (!transactions.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No transaction history supplied.";
+    empty.className = "tx-meta";
+    timeline.appendChild(empty);
+    return;
+  }
+  for (const tx of transactions) {
+    const item = document.createElement("article");
+    item.className = tx.transaction_id === result.relevant_transaction_id ? "tx-item selected" : "tx-item";
+    item.innerHTML = `
+      <div class="tx-top">
+        <span>${escapeHtml(tx.transaction_id || "Unknown TXN")}</span>
+        <span>${escapeHtml(tx.status || "unknown")}</span>
+      </div>
+      <div class="tx-meta">${escapeHtml(tx.type || "unknown")} - ${escapeHtml(tx.amount ?? "-")} BDT - ${escapeHtml(tx.counterparty || "no counterparty")}</div>
+      <div class="tx-meta">${escapeHtml(tx.timestamp || "no timestamp")}</div>
+    `;
+    timeline.appendChild(item);
+  }
+}
+
+function buildPlainFinding(ticket, result) {
+  const amount = ticket.transaction_history?.[0]?.amount;
+  const counterparty = ticket.transaction_history?.[0]?.counterparty;
+  const txText = result.relevant_transaction_id
+    ? `Matched transaction ${result.relevant_transaction_id}`
+    : "No exact transaction match was found";
+  const moneyText = amount ? ` for ${amount} BDT` : "";
+  const counterpartyText = counterparty ? ` with ${counterparty}` : "";
+  return `${txText}${moneyText}${counterpartyText}. The complaint looks ${result.evidence_verdict.replaceAll("_", " ")} and should go to ${result.department}. Human review is ${result.human_review_required ? "recommended" : "not required by the current rules"}.`;
+}
+
+function renderInvestigatorResult(ticket, result) {
+  setText("#plainResultBadge", result.human_review_required ? "Needs review" : "Auto-check ready");
+  setText("#plainResultTitle", `${result.case_type.replaceAll("_", " ")} routed to ${result.department}.`);
+  setText("#investigatorVerdictValue", result.evidence_verdict);
+  setText("#investigatorSeverityValue", result.severity);
+  setText("#investigatorDepartmentValue", result.department);
+  setText("#investigatorConfidenceValue", typeof result.confidence === "number" ? `${Math.round(result.confidence * 100)}%` : "-");
+  setText("#investigatorFinding", buildPlainFinding(ticket, result));
+  setText("#investigatorReply", result.customer_reply);
+  setText("#investigatorAction", result.recommended_next_action);
+  setText("#resultMeta", `${result.ticket_id} - ${result.case_type} - ${result.relevant_transaction_id || "no transaction"}`);
+  renderInvestigatorReasonCodes(result.reason_codes || []);
+  renderTimeline(ticket, result);
+}
+
+function renderSupportResult(ticket, result, supportId = null) {
+  lastTicket = ticket;
+  lastResult = result;
+  setMetricClasses(result);
+  $("#verdictValue").textContent = result.evidence_verdict;
+  $("#severityValue").textContent = result.severity;
+  $("#departmentValue").textContent = result.department;
+  $("#confidenceValue").textContent = typeof result.confidence === "number" ? `${Math.round(result.confidence * 100)}%` : "-";
+  $("#agentSummary").textContent = result.agent_summary;
+  $("#nextAction").textContent = result.recommended_next_action;
+  $("#customerReply").textContent = result.customer_reply;
+  $("#supportBadge").textContent = supportId ? `Sent - ${supportId}` : "Preview";
+  $("#supportTitle").textContent = supportId ? `Your case was routed to ${result.department}.` : `Likely route: ${result.department}.`;
+  $("#supportMeta").textContent = `${result.ticket_id} - ${result.case_type}`;
+  $("#resultMeta").textContent = `${result.ticket_id} - ${result.case_type} - ${result.relevant_transaction_id || "no transaction"}`;
+  renderReasonCodes(result.reason_codes || []);
+  renderInvestigatorResult(ticket, result);
+}
+
+function updateInputStatsFromTicket(payload) {
+  $("#txCount").textContent = Array.isArray(payload?.transaction_history) ? payload.transaction_history.length : "0";
+  $("#channelStat").textContent = payload?.channel || "mobile_app";
+  $("#userStat").textContent = payload?.user_type || "unknown";
+}
+
+async function previewFriendly() {
+  const payload = makeTicketFromFriendlyForm();
+  if (!payload.complaint) {
+    showToast("Please describe what happened.");
+    return;
+  }
+  $("#previewBtn").disabled = true;
+  $("#previewBtn").textContent = "Checking";
+  showLoading("Checking the ticket evidence.");
+  try {
+    const result = await analyzePayload(payload);
+    fillInvestigatorFromPayload(payload);
+    renderSupportResult(payload, result);
+    showToast("Preview ready.");
+  } catch (error) {
+    showToast(error.message || "Preview failed.");
+  } finally {
+    $("#previewBtn").disabled = false;
+    $("#previewBtn").textContent = "Preview Analysis";
+    hideLoading();
+  }
+}
+
+async function submitFriendly(event) {
+  event.preventDefault();
+  const payload = makeTicketFromFriendlyForm();
+  if (!payload.complaint) {
+    showToast("Please describe what happened.");
+    return;
+  }
+  $("#sendSupportBtn").disabled = true;
+  $("#sendSupportBtn").textContent = "Sending";
+  showLoading("Sending this support case.");
+  try {
+    const data = await sendSupportTicket(payload);
+    fillInvestigatorFromPayload(payload);
+    renderSupportResult(payload, data.analysis, data.support_id);
+    await refreshQueue(false);
+    await refreshDashboard();
+    showToast(`${data.support_id} sent to ${data.analysis.department}.`);
+  } catch (error) {
+    showToast(error.message || "Support submission failed.");
+  } finally {
+    $("#sendSupportBtn").disabled = false;
+    $("#sendSupportBtn").textContent = "Send Support";
+    hideLoading();
+  }
+}
+
+async function loadSampleCases() {
+  try {
+    const response = await fetch("/sample-cases");
+    const data = await response.json();
+    sampleCases = data.cases || [];
+  } catch {
+    sampleCases = [];
+  }
+  const select = $("#sampleSelect");
+  select.innerHTML = "";
+  if (!sampleCases.length) {
+    const option = document.createElement("option");
+    option.value = "0";
+    option.textContent = "Current ticket";
+    select.appendChild(option);
+  } else {
+    sampleCases.forEach((sample, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = `${sample.id} - ${sample.label}`;
+      select.appendChild(option);
+    });
+  }
+  loadSelectedSample();
+}
+
+function loadSelectedSample() {
+  const sample = sampleCases[Number($("#sampleSelect").value || 0)];
+  const payload = sample ? sample.input : makeTicketFromFriendlyForm();
+  fillInvestigatorFromPayload(payload);
+  $("#caseMeta").textContent = sample ? `${sample.id} - ${sample.label}` : "Current form ticket";
+}
+
+async function analyzeTextIssue(event) {
+  if (event) event.preventDefault();
+  const payload = makeTicketFromInvestigatorForm();
+  if (!payload.complaint) {
+    showToast("Please type the customer message first.");
+    return;
+  }
+  $("#analyzeBtn").disabled = true;
+  $("#analyzeBtn").textContent = "Checking";
+  $("#aiNote").textContent = "Waiting for deterministic analysis.";
+  showLoading("Checking this issue in plain language.");
+  try {
+    const data = await analyzePayload(payload);
+    renderSupportResult(payload, data);
+    await fetchAiBrief(payload, data);
+    showToast("Issue checked.");
+  } catch (error) {
+    showToast(error.message || "Analysis failed.");
+  } finally {
+    $("#analyzeBtn").disabled = false;
+    $("#analyzeBtn").textContent = "Check Issue";
+    hideLoading();
+  }
+}
+
+async function fetchAiBrief(ticket, analysis) {
+  try {
+    const response = await fetch("/ai-brief", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket, analysis }),
+    });
+    const data = await response.json();
+    $("#aiNote").textContent = data.brief || "No analyst note returned.";
+  } catch {
+    $("#aiNote").textContent = "xAI analyst note unavailable.";
+  }
+}
+
+async function refreshQueue(showMessage = true) {
+  if (showMessage) showLoading("Refreshing the case queue.");
+  try {
+    const response = await fetch("/support-tickets");
+    const data = await response.json();
+    supportQueue = data.tickets || [];
+    renderQueue();
+    if (showMessage) showToast("Queue refreshed.");
+  } catch {
+    showToast("Could not load queue.");
+  } finally {
+    if (showMessage) hideLoading();
+  }
+}
+
+function renderQueue() {
+  const list = $("#caseList");
+  const detail = $("#caseDetail");
+  list.innerHTML = "";
+  if (!supportQueue.length) {
+    list.innerHTML = `<p class="tx-meta">No cases yet. Send one from the Support page.</p>`;
+    detail.innerHTML = `<p>Select a case after sending support.</p>`;
+    return;
+  }
+  supportQueue.forEach((item, index) => {
+    const button = document.createElement("button");
+    button.className = `case-item ${index === 0 ? "active" : ""}`;
+    button.type = "button";
+    button.innerHTML = `
+      <strong>${escapeHtml(item.support_id)}</strong>
+      <span>${escapeHtml(item.analysis.case_type)} - ${escapeHtml(item.analysis.department)}</span>
+      <small>${escapeHtml(item.created_at)}</small>
+    `;
+    button.addEventListener("click", () => {
+      $$(".case-item").forEach((entry) => entry.classList.remove("active"));
+      button.classList.add("active");
+      renderCaseDetail(item);
+    });
+    list.appendChild(button);
+  });
+  renderCaseDetail(supportQueue[0]);
+}
+
+function renderCaseDetail(item) {
+  $("#caseDetail").innerHTML = `
+    <div class="summary-banner">
+      <span>${escapeHtml(item.support_id)}</span>
+      <strong>${escapeHtml(item.analysis.evidence_verdict)} - ${escapeHtml(item.analysis.severity)}</strong>
+    </div>
+    <h3>Complaint</h3>
+    <p>${escapeHtml(item.ticket.complaint)}</p>
+    <h3>Team</h3>
+    <p>${escapeHtml(item.analysis.department)}</p>
+    <h3>Safe Reply</h3>
+    <p>${escapeHtml(item.analysis.customer_reply)}</p>
+  `;
+}
+
+async function refreshDashboard(showLoader = false) {
+  if (showLoader) showLoading("Refreshing dashboard metrics.");
+  await checkHealth();
+  try {
+    const response = await fetch("/support-tickets");
+    const data = await response.json();
+    supportQueue = data.tickets || [];
+  } catch {
+    supportQueue = [];
+  }
+  $("#dashOpenCases").textContent = supportQueue.length;
+  $("#dashHighRisk").textContent = supportQueue.filter((item) => ["high", "critical"].includes(item.analysis.severity)).length;
+  $("#dashLatestTeam").textContent = supportQueue[0]?.analysis.department || "-";
+  if (showLoader) hideLoading();
+}
+
+async function refreshAnalytics(showLoader = false) {
+  if (showLoader) showLoading("Preparing analytics.");
+  await refreshQueue(false);
+  const byTeam = {};
+  let high = 0;
+  let review = 0;
+  for (const item of supportQueue) {
+    byTeam[item.analysis.department] = (byTeam[item.analysis.department] || 0) + 1;
+    if (["high", "critical"].includes(item.analysis.severity)) high += 1;
+    if (item.analysis.human_review_required) review += 1;
+  }
+  const topTeam = Object.entries(byTeam).sort((a, b) => b[1] - a[1])[0];
+  $("#analyticsTotal").textContent = supportQueue.length;
+  $("#analyticsHigh").textContent = high;
+  $("#analyticsReview").textContent = review;
+  $("#analyticsTeam").textContent = topTeam ? topTeam[0] : "-";
+  renderAnalyticsBars(byTeam);
+  if (showLoader) hideLoading();
+}
+
+function renderAnalyticsBars(byTeam) {
+  const bars = $("#analyticsBars");
+  bars.innerHTML = "";
+  const entries = Object.entries(byTeam);
+  if (!entries.length) {
+    bars.innerHTML = `<p class="tx-meta">No analytics yet. Send support cases to populate this page.</p>`;
+    return;
+  }
+  const max = Math.max(...entries.map((entry) => entry[1]));
+  for (const [team, count] of entries.sort((a, b) => b[1] - a[1])) {
+    const row = document.createElement("div");
+    row.className = "bar-row";
+    row.innerHTML = `
+      <strong>${escapeHtml(team)}</strong>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(8, (count / max) * 100)}%"></div></div>
+      <span>${escapeHtml(count)}</span>
+    `;
+    bars.appendChild(row);
+  }
+}
+
+async function shareReply() {
+  if (!lastResult) {
+    showToast("No reply to share yet.");
+    return;
+  }
+  const text = lastResult.customer_reply;
+  const installedAndroidLike = window.matchMedia("(display-mode: standalone)").matches && navigator.maxTouchPoints > 0;
+  if (navigator.share && installedAndroidLike) {
+    try {
+      await Promise.race([
+        navigator.share({ title: "FinQuery Support Reply", text }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("share_timeout")), 1500)),
+      ]);
+      return;
+    } catch {
+      // Fall back to copy when Web Share is dismissed or unavailable in browser tests.
+    }
+  }
+  await copyText(text);
+  showToast("Reply copied.");
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // Continue to the textarea fallback below.
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-1000px";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  textarea.remove();
+}
+
+function buildPlainReportText() {
+  if (!lastResult || !lastTicket) return "";
+  return [
+    `FinQuery Report: ${lastResult.ticket_id}`,
+    `Verdict: ${lastResult.evidence_verdict}`,
+    `Severity: ${lastResult.severity}`,
+    `Team: ${lastResult.department}`,
+    `Finding: ${buildPlainFinding(lastTicket, lastResult)}`,
+    `Customer reply: ${lastResult.customer_reply}`,
+    `Next step: ${lastResult.recommended_next_action}`,
+    `Reason codes: ${(lastResult.reason_codes || []).join(", ") || "none"}`,
+  ].join("\n");
+}
+
+async function copyPlainReport() {
+  const report = buildPlainReportText();
+  if (!report) {
+    showToast("No report to copy yet.");
+    return;
+  }
+  await copyText(report);
+  showToast("Report copied.");
+}
+
+async function installApp() {
+  if (!deferredInstallPrompt) {
+    showToast("On Android Chrome, use Add to Home screen after deployment.");
+    return;
+  }
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  $("#installBtn").hidden = true;
+}
+
+function wireEvents() {
+  $$("[data-route]").forEach((button) => button.addEventListener("click", () => setRoute(button.dataset.route)));
+  $$("[data-go]").forEach((button) => button.addEventListener("click", () => setRoute(button.dataset.go)));
+  window.addEventListener("hashchange", () => setRoute(routeFromHash(), true));
+  $("#signinForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const profile = {
+      name: $("#signinName").value.trim() || "Demo user",
+      role: $("#signinRole").value,
+      workspace: $("#signinWorkspace").value.trim() || "FinQuery Workspace",
+    };
+    localStorage.setItem("qs_profile", JSON.stringify(profile));
+    restoreProfile();
+    setRoute("dashboard");
+  });
+  $("#issueType").addEventListener("change", fillFriendlyTemplate);
+  $("#friendlyForm").addEventListener("submit", submitFriendly);
+  $("#previewBtn").addEventListener("click", previewFriendly);
+  $("#resetFriendlyBtn").addEventListener("click", resetFriendlyForm);
+  $("#loadFriendlySampleBtn").addEventListener("click", fillFriendlyTemplate);
+  $("#shareReplyBtn").addEventListener("click", shareReply);
+  $("#investigatorType").addEventListener("change", fillInvestigatorTemplate);
+  $("#investigatorForm").addEventListener("submit", analyzeTextIssue);
+  $("#loadSampleBtn").addEventListener("click", loadSelectedSample);
+  $("#sampleSelect").addEventListener("change", loadSelectedSample);
+  ["#investigatorComplaint", "#investigatorAmount", "#investigatorTxnId", "#investigatorCounterparty", "#investigatorStatus", "#investigatorUserType"].forEach((selector) => {
+    $(selector).addEventListener("input", () => updateInputStatsFromTicket(makeTicketFromInvestigatorForm()));
+  });
+  $("#clearBtn").addEventListener("click", () => {
+    clearInvestigatorForm();
+    showToast("Investigator cleared.");
+  });
+  $("#copyBtn").addEventListener("click", copyPlainReport);
+  $("#refreshQueueBtn").addEventListener("click", () => refreshQueue(true));
+  $("#refreshDashboardBtn").addEventListener("click", () => refreshDashboard(true));
+  $("#refreshAnalyticsBtn").addEventListener("click", () => refreshAnalytics(true));
+  $("#darkModeToggle").addEventListener("change", (event) => {
+    localStorage.setItem("qs_theme", event.target.checked ? "dark" : "light");
+    applyTheme();
+  });
+  $("#themeToggleBtn").addEventListener("click", toggleTheme);
+  $("#clearLocalBtn").addEventListener("click", () => {
+    localStorage.removeItem("qs_profile");
+    $("#userChip").textContent = "Demo user";
+    showToast("Local profile cleared.");
+  });
+  $("#installBtn").addEventListener("click", installApp);
+  $("#settingsInstallBtn").addEventListener("click", installApp);
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    $("#installBtn").hidden = false;
+  });
+}
+
+function bootPwa() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+  }
+}
+
+async function boot() {
+  wireEvents();
+  restoreProfile();
+  initializeThemePreference();
+  applyTheme();
+  resetFriendlyForm();
+  await loadSampleCases();
+  if (!sampleCases.length) fillInvestigatorTemplate();
+  await refreshQueue(false);
+  await refreshDashboard();
+  setRoute(routeFromHash(), true);
+  bootPwa();
+}
+
+boot();

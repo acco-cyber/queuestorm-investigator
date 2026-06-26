@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="FinQuery" />
+    <title>FinQuery</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-frame">
+      <aside class="sidebar" aria-label="Primary navigation">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">FQ</div>
+          <div>
+            <h1>FinQuery</h1>
+            <p>Smart SupportOps</p>
+          </div>
+        </div>
+        <nav class="side-nav">
+          <button class="nav-item" data-route="signin" type="button">Sign In</button>
+          <button class="nav-item" data-route="dashboard" type="button">Dashboard</button>
+          <button class="nav-item" data-route="support" type="button">Send Support</button>
+          <button class="nav-item" data-route="cases" type="button">Case Queue</button>
+          <button class="nav-item" data-route="investigator" type="button">Investigator</button>
+          <button class="nav-item" data-route="analytics" type="button">Analytics</button>
+          <button class="nav-item" data-route="settings" type="button">Settings</button>
+          <button class="nav-item" data-route="help" type="button">Help</button>
+        </nav>
+        <div class="sidebar-note">
+          <span id="healthDot" class="status-dot"></span>
+          <span id="healthText">Checking API</span>
+        </div>
+      </aside>
+
+      <main class="main-shell">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">FinQuery mobile demo</p>
+            <h2 id="pageTitle">Dashboard</h2>
+          </div>
+          <div class="topbar-actions">
+            <button class="theme-toggle" id="themeToggleBtn" type="button" aria-label="Switch theme">Light</button>
+            <button class="ghost" id="installBtn" type="button" hidden>Install Android App</button>
+            <span class="user-chip" id="userChip">Demo user</span>
+          </div>
+        </header>
+
+        <nav class="mobile-nav" aria-label="Mobile navigation">
+          <button data-route="dashboard" type="button">Home</button>
+          <button data-route="support" type="button">Support</button>
+          <button data-route="investigator" type="button">Check</button>
+          <button data-route="cases" type="button">Cases</button>
+          <button data-route="help" type="button">Help</button>
+        </nav>
+
+        <nav class="page-switcher" aria-label="All app pages">
+          <button data-route="dashboard" type="button">Dashboard</button>
+          <button data-route="support" type="button">Support</button>
+          <button data-route="investigator" type="button">Check</button>
+          <button data-route="cases" type="button">Cases</button>
+          <button data-route="analytics" type="button">Analytics</button>
+          <button data-route="settings" type="button">Settings</button>
+          <button data-route="help" type="button">Help</button>
+        </nav>
+
+        <section class="page" data-page="signin">
+          <div class="page-grid auth-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Demo Sign In</h3>
+                  <p>This is fictional auth for page flow testing.</p>
+                </div>
+              </div>
+              <form class="form-grid" id="signinForm">
+                <label>
+                  Name
+                  <input id="signinName" placeholder="Support Agent" />
+                </label>
+                <label>
+                  Role
+                  <select id="signinRole">
+                    <option>Support Agent</option>
+                    <option>Fraud Analyst</option>
+                    <option>Merchant Ops Lead</option>
+                    <option>Product Reviewer</option>
+                  </select>
+                </label>
+                <label class="wide">
+                  Workspace
+                  <input id="signinWorkspace" value="Boishakh Bonanza Response Room" />
+                </label>
+                <div class="wide action-row">
+                  <button class="primary" type="submit">Continue to Dashboard</button>
+                  <button class="secondary" data-go="support" type="button">Open Send Support</button>
+                </div>
+              </form>
+            </section>
+            <section class="panel quiet-panel">
+              <h3>How FinQuery Works</h3>
+              <ul class="check-list">
+                <li>Every page has isolated DOM and route state.</li>
+                <li>The official API contract remains unchanged.</li>
+                <li>Support tickets use the same safe rules engine.</li>
+                <li>PWA files make it installable on Android Chrome.</li>
+              </ul>
+            </section>
+          </div>
+        </section>
+
+        <section class="page" data-page="dashboard">
+          <div class="metric-grid dashboard-metrics">
+            <article class="metric"><span>Open Cases</span><strong id="dashOpenCases">0</strong></article>
+            <article class="metric"><span>High Risk</span><strong id="dashHighRisk">0</strong></article>
+            <article class="metric"><span>Latest Team</span><strong id="dashLatestTeam">-</strong></article>
+            <article class="metric"><span>API Status</span><strong id="dashApiStatus">Checking</strong></article>
+          </div>
+          <div class="page-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Today Flow</h3>
+                  <p>A fictional queue overview for campaign support.</p>
+                </div>
+                <button class="ghost" id="refreshDashboardBtn" type="button">Refresh</button>
+              </div>
+              <div class="workflow-list">
+                <div><span>1</span><strong>Customer sends issue</strong><p>Use the beginner-friendly support form.</p></div>
+                <div><span>2</span><strong>Rules engine investigates</strong><p>Evidence verdict, routing, reply, and reason codes are generated.</p></div>
+                <div><span>3</span><strong>Agent reviews queue</strong><p>Case Queue shows recent support submissions.</p></div>
+              </div>
+            </section>
+            <section class="panel">
+              <h3>Quick Actions</h3>
+              <div class="shortcut-grid">
+                <button class="secondary" data-go="support" type="button">Send Support Case</button>
+                <button class="secondary" data-go="cases" type="button">Review Queue</button>
+                <button class="secondary" data-go="investigator" type="button">Check Text Issue</button>
+                <button class="secondary" data-go="analytics" type="button">Open Analytics</button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="page" data-page="support">
+          <div class="page-grid">
+            <section class="panel support-form">
+              <div class="panel-head">
+                <div>
+                  <h3>Send Support</h3>
+                  <p>Beginner-friendly ticket form. No JSON needed.</p>
+                </div>
+                <button class="ghost" id="loadFriendlySampleBtn" type="button">Use Example</button>
+              </div>
+              <form id="friendlyForm" class="form-grid">
+                <label>
+                  Problem Type
+                  <select id="issueType">
+                    <option value="payment_failed">Payment failed</option>
+                    <option value="wrong_transfer">Wrong transfer</option>
+                    <option value="duplicate_payment">Charged twice</option>
+                    <option value="refund_request">Refund request</option>
+                    <option value="agent_cash_in_issue">Cash-in issue</option>
+                    <option value="merchant_settlement_delay">Merchant settlement</option>
+                    <option value="phishing_or_social_engineering">Suspicious call or OTP/PIN</option>
+                    <option value="other">Not sure</option>
+                  </select>
+                </label>
+                <label>
+                  Your Role
+                  <select id="friendlyUserType">
+                    <option value="customer">Customer</option>
+                    <option value="merchant">Merchant</option>
+                    <option value="agent">Agent</option>
+                    <option value="unknown">Other</option>
+                  </select>
+                </label>
+                <label class="wide">
+                  What happened?
+                  <textarea id="friendlyComplaint" rows="5" placeholder="Example: I paid 1200 taka for mobile recharge. The app showed failed but my balance was deducted."></textarea>
+                </label>
+                <label>
+                  Amount (BDT)
+                  <input id="friendlyAmount" inputmode="decimal" placeholder="1200" />
+                </label>
+                <label>
+                  Transaction ID
+                  <input id="friendlyTxnId" placeholder="TXN-9301" />
+                </label>
+                <label>
+                  Counterparty
+                  <input id="friendlyCounterparty" placeholder="MERCHANT-MOBILE-OP" />
+                </label>
+                <label>
+                  Transaction Status
+                  <select id="friendlyStatus">
+                    <option value="failed">Failed</option>
+                    <option value="pending">Pending</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </label>
+                <div class="wide action-row">
+                  <button class="primary" id="sendSupportBtn" type="submit">Send Support</button>
+                  <button class="secondary" id="previewBtn" type="button">Preview Analysis</button>
+                  <button class="ghost" id="resetFriendlyBtn" type="button">Reset</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="panel result-panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Support Status</h3>
+                  <p id="supportMeta">Ready</p>
+                </div>
+                <button class="ghost" id="shareReplyBtn" type="button">Share Reply</button>
+              </div>
+              <div class="result-stack">
+                <div class="summary-banner" id="supportBanner">
+                  <span id="supportBadge">Not sent yet</span>
+                  <strong id="supportTitle">Fill the form and send it to support.</strong>
+                </div>
+                <div class="metric-grid">
+                  <article class="metric verdict" id="verdictCard"><span>Verdict</span><strong id="verdictValue">-</strong></article>
+                  <article class="metric severity" id="severityCard"><span>Severity</span><strong id="severityValue">-</strong></article>
+                  <article class="metric"><span>Team</span><strong id="departmentValue">-</strong></article>
+                  <article class="metric"><span>Confidence</span><strong id="confidenceValue">-</strong></article>
+                </div>
+                <section class="copy-section"><h3>Customer Reply</h3><p class="reply-box" id="customerReply">The safe reply will appear here.</p></section>
+                <section class="copy-section"><h3>Agent Summary</h3><p id="agentSummary">-</p></section>
+                <section class="copy-section"><h3>Next Action</h3><p id="nextAction">-</p></section>
+                <div class="tag-row" id="reasonCodes"></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="page" data-page="cases">
+          <div class="page-grid queue-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Case Queue</h3>
+                  <p>Recent fictional support submissions from this local session.</p>
+                </div>
+                <button class="ghost" id="refreshQueueBtn" type="button">Refresh Queue</button>
+              </div>
+              <div class="case-list" id="caseList"></div>
+            </section>
+            <section class="panel">
+              <h3>Selected Case</h3>
+              <div id="caseDetail" class="case-detail">
+                <p>Select a case after sending support.</p>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="page" data-page="investigator">
+          <div class="page-grid investigator-grid">
+            <section class="panel input-panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Text Investigator</h3>
+                  <p id="caseMeta">Choose an example or type the issue in normal words.</p>
+                </div>
+                <select id="sampleSelect" aria-label="Sample case"></select>
+              </div>
+
+              <form id="investigatorForm" class="form-grid">
+                <label class="wide">
+                  Customer Message
+                  <textarea id="investigatorComplaint" rows="6" placeholder="Example: I paid 1200 taka for mobile recharge. The app showed failed but my balance was deducted."></textarea>
+                </label>
+                <label>
+                  Problem Type
+                  <select id="investigatorType">
+                    <option value="payment_failed">Payment failed</option>
+                    <option value="wrong_transfer">Wrong transfer</option>
+                    <option value="duplicate_payment">Charged twice</option>
+                    <option value="refund_request">Refund request</option>
+                    <option value="agent_cash_in_issue">Cash-in issue</option>
+                    <option value="merchant_settlement_delay">Merchant settlement</option>
+                    <option value="phishing_or_social_engineering">Suspicious call or OTP/PIN</option>
+                    <option value="other">Not sure</option>
+                  </select>
+                </label>
+                <label>
+                  User Role
+                  <select id="investigatorUserType">
+                    <option value="customer">Customer</option>
+                    <option value="merchant">Merchant</option>
+                    <option value="agent">Agent</option>
+                    <option value="unknown">Other</option>
+                  </select>
+                </label>
+                <label>
+                  Amount (BDT)
+                  <input id="investigatorAmount" inputmode="decimal" placeholder="1200" />
+                </label>
+                <label>
+                  Transaction ID
+                  <input id="investigatorTxnId" placeholder="TXN-9301" />
+                </label>
+                <label>
+                  Counterparty
+                  <input id="investigatorCounterparty" placeholder="MERCHANT-MOBILE-OP" />
+                </label>
+                <label>
+                  Transaction Status
+                  <select id="investigatorStatus">
+                    <option value="failed">Failed</option>
+                    <option value="pending">Pending</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </label>
+                <div class="wide action-row">
+                  <button class="primary" id="analyzeBtn" type="submit">Check Issue</button>
+                  <button class="secondary" id="loadSampleBtn" type="button">Load Example</button>
+                  <button class="ghost" id="clearBtn" type="button">Clear</button>
+                </div>
+              </form>
+
+              <div class="compact-stats">
+                <div><span>Evidence Items</span><strong id="txCount">0</strong></div>
+                <div><span>Channel</span><strong id="channelStat">unknown</strong></div>
+                <div><span>User Type</span><strong id="userStat">unknown</strong></div>
+              </div>
+            </section>
+            <section class="panel evidence-panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Plain Result</h3>
+                  <p id="resultMeta">Ready</p>
+                </div>
+                <button class="ghost" id="copyBtn" type="button">Copy Report</button>
+              </div>
+              <div class="plain-report">
+                <div class="summary-banner">
+                  <span id="plainResultBadge">No result yet</span>
+                  <strong id="plainResultTitle">Type an issue and tap Check Issue.</strong>
+                </div>
+                <div class="metric-grid">
+                  <article class="metric verdict" id="investigatorVerdictCard"><span>Verdict</span><strong id="investigatorVerdictValue">-</strong></article>
+                  <article class="metric severity" id="investigatorSeverityCard"><span>Severity</span><strong id="investigatorSeverityValue">-</strong></article>
+                  <article class="metric"><span>Team</span><strong id="investigatorDepartmentValue">-</strong></article>
+                  <article class="metric"><span>Confidence</span><strong id="investigatorConfidenceValue">-</strong></article>
+                </div>
+                <section class="copy-section"><h3>What We Found</h3><p class="reply-box" id="investigatorFinding">The explanation will appear here in plain text.</p></section>
+                <section class="copy-section"><h3>Customer Reply</h3><p class="reply-box" id="investigatorReply">-</p></section>
+                <section class="copy-section"><h3>Next Step</h3><p id="investigatorAction">-</p></section>
+                <div class="tag-row" id="investigatorReasonCodes"></div>
+              </div>
+              <h3>Transaction Evidence</h3>
+              <div class="timeline" id="timeline"></div>
+              <h3>xAI Analyst Note</h3>
+              <p class="ai-note" id="aiNote">Available after analysis when XAI_API_KEY is configured.</p>
+            </section>
+          </div>
+        </section>
+
+        <section class="page" data-page="analytics">
+          <div class="metric-grid dashboard-metrics">
+            <article class="metric"><span>Total Sent</span><strong id="analyticsTotal">0</strong></article>
+            <article class="metric"><span>High Severity</span><strong id="analyticsHigh">0</strong></article>
+            <article class="metric"><span>Human Review</span><strong id="analyticsReview">0</strong></article>
+            <article class="metric"><span>Top Team</span><strong id="analyticsTeam">-</strong></article>
+          </div>
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>Department Mix</h3>
+                <p>Fictional analytics generated from the local support queue.</p>
+              </div>
+              <button class="ghost" id="refreshAnalyticsBtn" type="button">Refresh</button>
+            </div>
+            <div class="bar-list" id="analyticsBars"></div>
+          </section>
+        </section>
+
+        <section class="page" data-page="settings">
+          <div class="page-grid">
+            <section class="panel">
+              <h3>App Settings</h3>
+              <label class="toggle-row">
+                <input id="darkModeToggle" type="checkbox" />
+                Dark interface
+              </label>
+              <label class="toggle-row">
+                <input checked disabled type="checkbox" />
+                Block unsafe credential requests
+              </label>
+              <label class="toggle-row">
+                <input checked disabled type="checkbox" />
+                Never promise refunds automatically
+              </label>
+              <div class="action-row settings-actions">
+                <button class="secondary" id="settingsInstallBtn" type="button">Install Android App</button>
+                <button class="ghost" id="clearLocalBtn" type="button">Clear Local Profile</button>
+              </div>
+            </section>
+            <section class="panel quiet-panel">
+              <h3>Deployment</h3>
+              <p>Use Render with the included render.yaml. Android users can install from Chrome after HTTPS deployment.</p>
+              <pre>uvicorn app.main:app --host 0.0.0.0 --port $PORT</pre>
+            </section>
+          </div>
+        </section>
+
+        <section class="page" data-page="help">
+          <div class="page-grid">
+            <section class="panel">
+              <h3>Help Center</h3>
+              <div class="faq-list">
+                <details open><summary>What is demo here?</summary><p>The product shell, sign in, queue, and analytics are demo features. The ticket analysis API is working.</p></details>
+                <details><summary>Can judges still call the official endpoint?</summary><p>Yes. POST /analyze-ticket and GET /health are unchanged.</p></details>
+                <details><summary>How do I install on Android?</summary><p>Deploy to HTTPS, open in Android Chrome, then choose Install or Add to Home screen. It opens in standalone app mode.</p></details>
+              </div>
+            </section>
+            <section class="panel">
+              <h3>API Cheatsheet</h3>
+              <div class="endpoint-list">
+                <span>GET /health</span>
+                <span>POST /analyze-ticket</span>
+                <span>POST /support-ticket</span>
+                <span>GET /support-tickets</span>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div class="loading-layer" id="loadingLayer" aria-live="polite" aria-hidden="true">
+      <div class="loading-card">
+        <span class="loader-ring" aria-hidden="true"></span>
+        <strong id="loadingTitle">FinQuery is working</strong>
+        <p id="loadingText">Preparing a soft response.</p>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
